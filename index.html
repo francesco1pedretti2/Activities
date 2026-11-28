@@ -2,64 +2,50 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Prenota un appuntamento</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2563eb">
+  <title>Prenotazioni</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="top">
-    <div>
-      <h1 id="nome">La mia attività</h1>
-      <p>Scegli un giorno e un orario libero per prenotare il tuo appuntamento.</p>
-    </div>
-    <button id="btnAuth" class="ghost">Area titolare</button>
+    <div><h1 id="nome"></h1><p>Guarda gli impegni e richiedi il tuo appuntamento.</p></div>
+    <div class="who"><span id="chi"></span><button id="btnAuth">Accedi</button></div>
   </header>
-
   <main>
     <section class="card">
-      <div class="bar">
-        <button id="prev" aria-label="Mese precedente">‹</button>
-        <h2 id="mese"></h2>
-        <button id="next" aria-label="Mese successivo">›</button>
-      </div>
+      <div class="bar"><button id="prev" aria-label="Mese precedente">‹</button><h2 id="mese"></h2><button id="next" aria-label="Mese successivo">›</button></div>
       <div class="grid" id="cal"></div>
-      <p class="hint">Verde: orari liberi · Grigio: completo o non disponibile</p>
     </section>
-
-    <section class="card">
-      <h2 id="gtit">Seleziona un giorno</h2>
-      <div class="slots" id="slots"></div>
-
-      <form id="form" hidden>
-        <label for="n">Nome e cognome</label>
-        <input id="n" autocomplete="name" maxlength="100" required>
-        <label for="c">Email o telefono</label>
-        <input id="c" autocomplete="email" maxlength="150" required>
-        <label for="t">Note (facoltative)</label>
-        <textarea id="t" rows="2" maxlength="500"></textarea>
-        <button class="primary" id="go" type="submit">Conferma appuntamento</button>
-      </form>
-
-      <div class="msg" id="msg" hidden></div>
-
-      <div id="own" hidden>
-        <h3>Area titolare</h3>
-        <button id="blk" disabled>Blocca / sblocca lo slot selezionato</button>
-        <div id="list"></div>
-      </div>
-    </section>
+    <section class="card"><h2 id="gtit"></h2><div id="agenda"></div></section>
+    <section class="card wide" id="pendCard" hidden><h2>Richieste da gestire</h2><div id="pend"></div></section>
   </main>
+  <div class="toast" id="msg" hidden></div>
+  <button id="fab" aria-label="Aggiungi un appuntamento">+</button>
 
-  <dialog id="login">
-    <form id="loginForm" method="dialog">
-      <h3>Accesso titolare</h3>
+  <dialog id="dLogin">
+    <form id="fLogin" method="dialog">
+      <h3>Accedi</h3>
+      <p class="hint" id="lhint">Accedi o crea un account per prenotare.</p>
       <label for="le">Email</label><input id="le" type="email" autocomplete="username" required>
-      <label for="lp">Password</label><input id="lp" type="password" autocomplete="current-password" required>
+      <label for="lp">Password (almeno 6 caratteri)</label><input id="lp" type="password" autocomplete="current-password" minlength="6" required>
       <div class="msg" id="lmsg" hidden></div>
-      <div class="actions">
-        <button type="button" id="lcancel">Annulla</button>
-        <button class="primary" type="submit">Accedi</button>
+      <div class="actions"><button type="button" id="lx">Chiudi</button><button type="button" id="lsign">Crea account</button><button class="primary" type="submit">Accedi</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dNew">
+    <form id="fNew" method="dialog">
+      <h3 id="ntit"></h3>
+      <p class="hint" id="nhint"></p>
+      <label for="fd">Giorno</label><input id="fd" type="date" required>
+      <div class="two">
+        <div><label for="fi">Dalle</label><input id="fi" type="time" step="300" required></div>
+        <div><label for="ff">Alle</label><input id="ff" type="time" step="300" required></div>
       </div>
+      <div id="nwrap"><label for="fn">Nome e cognome</label><input id="fn" autocomplete="name" maxlength="100"></div>
+      <label for="fdesc">Descrizione</label><textarea id="fdesc" rows="3" maxlength="500" required></textarea>
+      <div class="actions"><button type="button" id="nx">Annulla</button><button class="primary" type="submit" id="nok">Invia</button></div>
     </form>
   </dialog>
 

@@ -1,145 +1,170 @@
 const sb = window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey);
 const $ = s => document.querySelector(s);
 const pad = n => String(n).padStart(2, '0');
-const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const slotKey = d => `${dayKey(d)}_${pad(d.getHours())}`;
+const dk = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const STATO = { richiesto: 'In attesa', confermato: 'Confermato', rifiutato: 'Rifiutato' };
 
-let busy = new Map();           // "AAAA-MM-GG_HH" -> riga del database
-let isOwner = false;
-let view = new Date(); view.setDate(1);
-let selDay = null, selHour = null;
+let me = null, isOwner = false, wantAdd = false;
+let events = new Map(), view = new Date(), sel = dk(new Date());
+view.setDate(1);
 const today = new Date(); today.setHours(0, 0, 0, 0);
 
-const hours = () => Array.from({ length: CONFIG.fine - CONFIG.inizio }, (_, i) => CONFIG.inizio + i);
-const bookable = d => d >= today && CONFIG.giorni.includes(d.getDay());
-const slotDate = (day, h) => new Date(`${day}T${pad(h)}:00:00`);
-
-function say(text, ok) {
-  const m = $('#msg'); m.textContent = text || ''; m.className = 'msg' + (ok ? ' ok' : ''); m.hidden = !text;
+let toastTimer;
+function say(text) {
+  const m = $('#msg'); m.textContent = text; m.hidden = !text;
+  clearTimeout(toastTimer); if (text) toastTimer = setTimeout(() => m.hidden = true, 6000);
 }
 
-async function loadBusy() {
-  const from = today.toISOString();
-  const { data, error } = isOwner
-    ? await sb.from('appointments').select('*').gte('slot_start', from).order('slot_start').limit(1000)
-    : await sb.from('busy_slots').select('slot_start').gte('slot_start', from).limit(1000);
-  if (error) { say('Impossibile caricare il calendario. Riprova più tardi.'); return; }
-  busy = new Map(data.map(r => [slotKey(new Date(r.slot_start)), r]));
-  render();
+async function load() {
+  const from = today.toISOString(), m = new Map();
+  const pub = await sb.from('public_events').select('*').gte('fine', from).limit(2000);
+  if (pub.error) { say('Impossibile caricare il calendario. Riprova più tardi.'); return; }
+  pub.data.forEach(r => m.set(r.id, r));
+  if (me) {   // titolari: tutto; clienti: solo i propri (lo decide il database)
+    const own = await sb.from('events').select('*').gte('fine', from).limit(2000);
+    if (!own.error) own.data.forEach(r => m.set(r.id, { ...r, full: true }));
+  }
+  events = m; render();
+}
+
+const confirmed = e => !e.full || e.stato === 'confermato';
+
+function btn(label, fn, cls) { const b = el('button', 'sm ' + (cls || ''), label); b.onclick = fn; return b; }
+
+function rowEl(e, withDate) {
+  const s = new Date(e.inizio), f = new Date(e.fine);
+  const r = el('div', 'ev ' + (e.tipo === 'impegno' ? 'imp' : 'app'));
+  const when = withDate ? s.toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' : '';
+  r.append(el('div', 'time', `${when}${hm(s)}–${hm(f)}`));
+  const b = el('div', 'body');
+  if (e.tipo === 'impegno') b.append(el('strong', null, e.descrizione || 'Impegno'));
+  else if (e.full) {
+    b.append(el('strong', null, isOwner ? `${e.nome} · ${e.email}` : 'Il tuo appuntamento'));
+    b.append(el('div', 'sub', e.descrizione));
+    b.append(el('span', 'badge ' + e.stato, STATO[e.stato]));
+  } else b.append(el('strong', null, 'Occupato'));
+  r.append(b);
+  const a = el('div', 'acts');
+  if (isOwner && e.tipo === 'appuntamento' && e.stato === 'richiesto') {
+    a.append(btn('Conferma', () => setStato(e, 'confermato'), 'ok'), btn('Rifiuta', () => setStato(e, 'rifiutato')));
+  }
+  if (e.full && (isOwner || e.tipo === 'appuntamento')) a.append(btn(isOwner ? 'Elimina' : 'Annulla', () => remove(e)));
+  if (a.children.length) r.append(a);
+  return r;
 }
 
 function render() {
+  $('#nome').textContent = CONFIG.nome; document.title = `${CONFIG.nome} – Prenotazioni`;
   $('#mese').textContent = view.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
+  const byDay = new Map();
+  events.forEach(e => { const k = dk(new Date(e.inizio)); (byDay.get(k) || byDay.set(k, []).get(k)).push(e); });
   const g = $('#cal'); g.replaceChildren();
-  ['L', 'M', 'M', 'G', 'V', 'S', 'D'].forEach(x => {
-    const e = document.createElement('div'); e.className = 'dow'; e.textContent = x; g.append(e);
-  });
-  const offset = (view.getDay() + 6) % 7;
-  for (let i = 0; i < offset; i++) { const e = document.createElement('div'); e.className = 'pad'; g.append(e); }
-  const days = new Date(view.getFullYear(), view.getMonth() + 1, 0).getDate();
-  for (let n = 1; n <= days; n++) {
-    const dt = new Date(view.getFullYear(), view.getMonth(), n), k = dayKey(dt);
-    const b = document.createElement('button'); b.className = 'day'; b.textContent = n;
-    if (!bookable(dt)) { b.classList.add('off'); b.disabled = true; }
-    else {
-      const free = hours().filter(h => !busy.has(`${k}_${pad(h)}`)).length;
-      const s = document.createElement('small'); s.textContent = free ? `${free} liberi` : 'completo';
-      b.append(s); if (!free) b.classList.add('full');
-    }
-    if (selDay === k) b.classList.add('sel');
-    b.onclick = () => { selDay = k; selHour = null; say(''); render(); };
+  ['L', 'M', 'M', 'G', 'V', 'S', 'D'].forEach(x => g.append(el('div', 'dow', x)));
+  for (let i = 0; i < (view.getDay() + 6) % 7; i++) g.append(el('div', 'pad'));
+  const n = new Date(view.getFullYear(), view.getMonth() + 1, 0).getDate();
+  for (let d = 1; d <= n; d++) {
+    const k = dk(new Date(view.getFullYear(), view.getMonth(), d)), list = byDay.get(k) || [];
+    const b = el('button', 'day' + (k === dk(today) ? ' today' : '') + (k === sel ? ' sel' : ''), d);
+    if (list.length) b.append(el('i', list.some(e => e.full && e.stato === 'richiesto' && isOwner) ? 'pend' : ''));
+    b.onclick = () => { sel = k; render(); };
     g.append(b);
   }
-  renderSlots(); renderOwner();
+  $('#gtit').textContent = new Date(sel + 'T12:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+  const ag = $('#agenda'); ag.replaceChildren();
+  const day = (byDay.get(sel) || []).filter(e => e.full || confirmed(e)).sort((a, b) => a.inizio.localeCompare(b.inizio));
+  if (!day.length) ag.append(el('p', 'empty', 'Nessun impegno in questo giorno. Premi + per richiedere un appuntamento.'));
+  day.forEach(e => ag.append(rowEl(e)));
+  const pend = [...events.values()].filter(e => isOwner && e.full && e.tipo === 'appuntamento' && e.stato === 'richiesto').sort((a, b) => a.inizio.localeCompare(b.inizio));
+  $('#pendCard').hidden = !isOwner;
+  const p = $('#pend'); p.replaceChildren();
+  if (!pend.length) p.append(el('p', 'empty', 'Nessuna richiesta in attesa.'));
+  pend.forEach(e => p.append(rowEl(e, true)));
 }
 
-function renderSlots() {
-  const box = $('#slots'); box.replaceChildren();
-  $('#form').hidden = selHour === null || isOwner;
-  $('#blk').disabled = !(isOwner && selHour !== null);
-  if (!selDay) { $('#gtit').textContent = 'Seleziona un giorno'; return; }
-  $('#gtit').textContent = new Date(selDay + 'T12:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
-  hours().forEach(h => {
-    const row = busy.get(`${selDay}_${pad(h)}`);
-    const b = document.createElement('button'); b.className = 'slot';
-    b.textContent = `${pad(h)}:00 – ${pad(h + 1)}:00`;
-    if (row && !isOwner) { b.classList.add('busy'); b.disabled = true; }
-    else {
-      if (row) { b.classList.add('mine'); b.textContent += row.tipo === 'blocco' ? ' (bloccato)' : ' (prenotato)'; }
-      if (selHour === h) b.classList.add('sel');
-      b.onclick = () => { selHour = h; say(''); renderSlots(); };
-    }
-    box.append(b);
-  });
+async function setStato(e, stato) {
+  const { error } = await sb.from('events').update({ stato }).eq('id', e.id);
+  if (error) say(error.code === '23P01' ? 'Si sovrappone a un altro appuntamento già confermato.' : 'Operazione non riuscita.');
+  else say(stato === 'confermato' ? 'Appuntamento confermato.' : 'Richiesta rifiutata.');
+  load();
+}
+async function remove(e) {
+  if (!confirm('Eliminare questo elemento?')) return;
+  const { error } = await sb.from('events').delete().eq('id', e.id);
+  if (error) say('Operazione non riuscita.'); load();
 }
 
-function renderOwner() {
-  $('#own').hidden = !isOwner; if (!isOwner) return;
-  const l = $('#list'); l.replaceChildren();
-  const h = document.createElement('h3'); h.textContent = 'Prossimi impegni'; l.append(h);
-  const rows = [...busy.values()].filter(r => r.tipo === 'prenotato');
-  if (!rows.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Nessuna prenotazione.'; l.append(p); }
-  rows.forEach(r => {
-    const d = new Date(r.slot_start), el = document.createElement('div'); el.className = 'row';
-    const t = document.createElement('div');   // textContent: i dati dei visitatori non sono mai HTML
-    t.textContent = `${d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })} ${pad(d.getHours())}:00 · ${r.nome} · ${r.contatto}${r.note ? ' · ' + r.note : ''}`;
-    const x = document.createElement('button'); x.textContent = 'Annulla';
-    x.onclick = async () => {
-      if (!confirm('Annullare questa prenotazione?')) return;
-      const { error } = await sb.from('appointments').delete().eq('id', r.id);
-      if (error) say('Operazione non riuscita.'); else loadBusy();
-    };
-    el.append(t, x); l.append(el);
-  });
+// ---- Nuovo appuntamento / impegno ----
+function openNew() {
+  if (!me) { wantAdd = true; openLogin('Per aggiungere un appuntamento devi accedere.'); return; }
+  const d = new Date(sel + 'T12:00') < today ? today : new Date(sel + 'T12:00');
+  $('#fd').value = dk(d); $('#fd').min = dk(today);
+  let h = new Date(); h = dk(d) === dk(h) ? Math.min(h.getHours() + 1, 22) : 9;
+  $('#fi').value = `${pad(h)}:00`; $('#ff').value = `${pad(h + 1)}:00`;
+  $('#fn').value = ''; $('#fdesc').value = '';
+  $('#ntit').textContent = isOwner ? 'Nuovo impegno' : 'Nuovo appuntamento';
+  $('#nhint').textContent = isOwner ? 'Gli impegni sono visibili a tutti: scrivi la descrizione di conseguenza.' : `Richiesta a nome di ${me.email}. Scegli l’orario che preferisci: ti confermeremo.`;
+  $('#nwrap').hidden = isOwner; $('#nok').textContent = isOwner ? 'Aggiungi' : 'Invia richiesta';
+  $('#dNew').showModal();
 }
-
-$('#form').onsubmit = async e => {
-  e.preventDefault();
-  const nome = $('#n').value.trim(), contatto = $('#c').value.trim(), note = $('#t').value.trim();
-  if (!nome || !contatto) { say('Inserisci nome e un recapito.'); return; }
-  $('#go').disabled = true;
-  const { error } = await sb.from('appointments').insert({
-    slot_start: slotDate(selDay, selHour).toISOString(), nome, contatto, note: note || null, tipo: 'prenotato'
-  });
-  $('#go').disabled = false;
-  if (error) {
-    say(error.code === '23505' ? 'Questo orario è appena stato occupato, scegline un altro.' : 'Non è stato possibile prenotare. Riprova tra poco.');
-  } else {
-    say(`Appuntamento confermato per il ${new Date(selDay + 'T12:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })} alle ${pad(selHour)}:00.`, true);
-    e.target.reset(); selHour = null;
+$('#fab').onclick = openNew;
+$('#nx').onclick = () => $('#dNew').close();
+$('#fi').onchange = () => { const [h, m] = $('#fi').value.split(':').map(Number); if (!isNaN(h)) $('#ff').value = `${pad(Math.min(h + 1, 23))}:${pad(m)}`; };
+$('#fNew').onsubmit = async ev => {
+  ev.preventDefault();
+  const day = $('#fd').value, s = new Date(`${day}T${$('#fi').value}`), f = new Date(`${day}T${$('#ff').value}`);
+  const nome = $('#fn').value.trim(), descrizione = $('#fdesc').value.trim();
+  const fail = t => say(t);
+  if (isNaN(s) || isNaN(f)) return fail('Compila giorno e orari.');
+  if (f <= s) return fail('L’orario di fine deve essere dopo quello di inizio.');
+  if (s <= new Date()) return fail('Scegli un orario nel futuro.');
+  if (!descrizione || (!isOwner && !nome)) return fail(isOwner ? 'Inserisci una descrizione.' : 'Inserisci nome e cognome e la descrizione.');
+  if (!isOwner) {
+    const c = [...events.values()].find(e => confirmed(e) && new Date(e.inizio) < f && new Date(e.fine) > s);
+    if (c) return fail(`Orario occupato dalle ${hm(new Date(c.inizio))} alle ${hm(new Date(c.fine))}: scegline un altro.`);
   }
-  loadBusy();
+  $('#nok').disabled = true;
+  const row = { inizio: s.toISOString(), fine: f.toISOString(), descrizione,
+    ...(isOwner ? { tipo: 'impegno', stato: 'confermato', nome: 'Titolare' } : { tipo: 'appuntamento', stato: 'richiesto', nome }) };
+  const { error } = await sb.from('events').insert(row);
+  $('#nok').disabled = false;
+  if (error) return fail(error.code === '23P01' ? 'Quell’orario è già occupato: scegline un altro.' : 'Non è stato possibile salvare. Riprova tra poco.');
+  $('#dNew').close(); sel = day; view = new Date(s.getFullYear(), s.getMonth(), 1);
+  say(isOwner ? 'Impegno aggiunto.' : 'Richiesta inviata! Qui vedi lo stato: è in attesa di conferma.');
+  load();
 };
 
-$('#blk').onclick = async () => {
-  const row = busy.get(`${selDay}_${pad(selHour)}`);
-  const { error } = row
-    ? (row.tipo === 'blocco' ? await sb.from('appointments').delete().eq('id', row.id) : { error: { message: 'prenotato' } })
-    : await sb.from('appointments').insert({ slot_start: slotDate(selDay, selHour).toISOString(), nome: 'Impegno personale', tipo: 'blocco' });
-  if (error) say(row && row.tipo === 'prenotato' ? 'Per liberare una prenotazione usa "Annulla" nell’elenco.' : 'Operazione non riuscita.');
-  else loadBusy();
-};
-
-// ---- Accesso titolare ----
-$('#btnAuth').onclick = async () => {
-  if (isOwner) { await sb.auth.signOut(); return; }
-  $('#lmsg').hidden = true; $('#login').showModal();
-};
-$('#lcancel').onclick = () => $('#login').close();
-$('#loginForm').onsubmit = async e => {
-  e.preventDefault();
+// ---- Accesso ----
+function openLogin(hint) {
+  $('#lhint').textContent = hint || 'Accedi o crea un account per prenotare.';
+  $('#lmsg').hidden = true; $('#dLogin').showModal();
+}
+const lerr = t => { const m = $('#lmsg'); m.textContent = t; m.hidden = !t; };
+$('#btnAuth').onclick = async () => { if (me) await sb.auth.signOut(); else openLogin(); };
+$('#lx').onclick = () => { wantAdd = false; $('#dLogin').close(); };
+$('#fLogin').onsubmit = async ev => {
+  ev.preventDefault();
   const { error } = await sb.auth.signInWithPassword({ email: $('#le').value.trim(), password: $('#lp').value });
-  if (error) { const m = $('#lmsg'); m.textContent = 'Credenziali non valide.'; m.hidden = false; return; }
-  $('#login').close();
+  if (error) lerr('Email o password non corrette.');
+};
+$('#lsign').onclick = async () => {
+  const email = $('#le').value.trim(), password = $('#lp').value;
+  if (!email || password.length < 6) return lerr('Inserisci email e una password di almeno 6 caratteri.');
+  const { data, error } = await sb.auth.signUp({ email, password });
+  if (error) return lerr(/registered/i.test(error.message) ? 'Esiste già un account con questa email: premi Accedi.' : 'Impossibile creare l’account: ' + error.message);
+  if (!data.session) lerr('Account creato. Se non entri subito, controlla la tua email per confermare.');
 };
 sb.auth.onAuthStateChange((_ev, session) => {
-  isOwner = !!session;
-  $('#btnAuth').textContent = isOwner ? 'Esci' : 'Area titolare';
-  selHour = null; loadBusy();
+  me = session ? session.user : null;
+  isOwner = !!me && CONFIG.titolari.map(x => x.toLowerCase()).includes((me.email || '').toLowerCase());
+  $('#btnAuth').textContent = me ? 'Esci' : 'Accedi';
+  $('#chi').textContent = me ? me.email : '';
+  if (me && $('#dLogin').open) $('#dLogin').close();
+  setTimeout(() => { load(); if (me && wantAdd) { wantAdd = false; openNew(); } }, 0);
 });
 
-$('#nome').textContent = CONFIG.nome; document.title = `${CONFIG.nome} – Prenotazioni`;
 $('#prev').onclick = () => { view = new Date(view.getFullYear(), view.getMonth() - 1, 1); render(); };
 $('#next').onclick = () => { view = new Date(view.getFullYear(), view.getMonth() + 1, 1); render(); };
-render(); loadBusy();
-setInterval(loadBusy, 30000);   // aggiorna gli orari occupati ogni 30 secondi
+render(); load();
+setInterval(load, 30000);
