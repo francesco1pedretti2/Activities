@@ -36,3 +36,4 @@ input,textarea{width:100%;font:inherit;min-height:44px;padding:9px 10px;border-r
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .msg{margin-top:12px;padding:10px;border-radius:10px;background:var(--badbg);color:var(--bad);font-size:.9rem}
 .actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:16px}
+a.btn{display:inline-flex;align-items:center;min-height:36px;padding:4px 10px;border-radius:10px;border:1px solid var(--line);color:var(--tx);text-decoration:none;font-size:.9rem}

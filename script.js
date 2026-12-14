@@ -39,7 +39,7 @@ function rowEl(e, withDate) {
   const when = withDate ? s.toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' : '';
   r.append(el('div', 'time', `${when}${hm(s)}–${hm(f)}`));
   const b = el('div', 'body');
-  if (e.tipo === 'impegno') b.append(el('strong', null, e.descrizione || 'Impegno'));
+  if (e.tipo === 'impegno') b.append(el('strong', null, e.full ? e.descrizione : 'Occupato'));
   else if (e.full) {
     b.append(el('strong', null, isOwner ? `${e.nome} · ${e.email}` : 'Il tuo appuntamento'));
     b.append(el('div', 'sub', e.descrizione));
@@ -51,6 +51,14 @@ function rowEl(e, withDate) {
     a.append(btn('Conferma', () => setStato(e, 'confermato'), 'ok'), btn('Rifiuta', () => setStato(e, 'rifiutato')));
   }
   if (e.full && (isOwner || e.tipo === 'appuntamento')) a.append(btn(isOwner ? 'Elimina' : 'Annulla', () => remove(e)));
+  if (e.full && (e.tipo === 'impegno' || e.stato === 'confermato')) {   // aggiungi a Google Calendar
+    const fmt = d => d.toISOString().replace(/[-:]|\.\d{3}/g, '');
+    const titolo = e.tipo === 'impegno' ? e.descrizione : (isOwner ? `${e.nome}: ${e.descrizione}` : `Appuntamento: ${e.descrizione}`);
+    const g = el('a', 'btn', 'Google Calendar');
+    g.href = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(titolo) +
+      '&dates=' + fmt(s) + '/' + fmt(f) + (isOwner && e.email ? '&details=' + encodeURIComponent(e.email) : '');
+    g.target = '_blank'; g.rel = 'noopener'; a.append(g);
+  }
   if (a.children.length) r.append(a);
   return r;
 }
@@ -104,7 +112,7 @@ function openNew() {
   $('#fi').value = `${pad(h)}:00`; $('#ff').value = `${pad(h + 1)}:00`;
   $('#fn').value = ''; $('#fdesc').value = '';
   $('#ntit').textContent = isOwner ? 'Nuovo impegno' : 'Nuovo appuntamento';
-  $('#nhint').textContent = isOwner ? 'Gli impegni sono visibili a tutti: scrivi la descrizione di conseguenza.' : `Richiesta a nome di ${me.email}. Scegli l’orario che preferisci: ti confermeremo.`;
+  $('#nhint').textContent = isOwner ? 'Gli altri vedranno solo che sei occupato, non il motivo.' : `Richiesta a nome di ${me.email}. Scegli l’orario che preferisci: ti confermeremo.`;
   $('#nwrap').hidden = isOwner; $('#nok').textContent = isOwner ? 'Aggiungi' : 'Invia richiesta';
   $('#dNew').showModal();
 }

@@ -52,8 +52,9 @@ drop policy if exists "clienti annullano" on public.events;
 create policy "clienti annullano" on public.events for delete to authenticated
   using (user_id = auth.uid() and tipo = 'appuntamento');
 
--- Vista pubblica: impegni dei titolari (con descrizione) e appuntamenti confermati come "occupato" (senza dati)
-create or replace view public.public_events as
-  select id, inizio, fine, tipo, case when tipo = 'impegno' then descrizione end as descrizione
+-- Vista pubblica: SOLO gli orari occupati (impegni e appuntamenti confermati), mai descrizioni o dati personali
+drop view if exists public.public_events;
+create view public.public_events as
+  select id, inizio, fine, tipo
   from public.events where stato = 'confermato';
 grant select on public.public_events to anon, authenticated;
