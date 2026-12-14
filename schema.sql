@@ -58,3 +58,14 @@ create view public.public_events as
   select id, inizio, fine, tipo
   from public.events where stato = 'confermato';
 grant select on public.public_events to anon, authenticated;
+
+-- Tempo reale: avvisa i browser aperti che il calendario è cambiato (il messaggio non contiene dati)
+create or replace function public.notifica_cambio() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  begin perform realtime.send('{}'::jsonb, 'cambio', 'calendario', false); exception when others then null; end;
+  return null;
+end $$;
+drop trigger if exists trg_cambio on public.events;
+create trigger trg_cambio after insert or update or delete on public.events
+  for each statement execute function public.notifica_cambio();

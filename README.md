@@ -20,10 +20,18 @@ Repository → carica i file → Settings → Pages → *Deploy from a branch* �
 - Tutti vedono il calendario, ma solo come "Occupato": descrizioni e dati personali li vedono solo i titolari (e ogni cliente i propri).
 - Chi ha un account preme **+**, sceglie giorno e orario liberi, inserisce nome e cognome e descrizione: la richiesta resta "In attesa".
 - I titolari vedono le richieste con email e dettagli e decidono: **Conferma** o **Rifiuta**. I titolari con **+** aggiungono i propri impegni.
-- Ogni impegno o appuntamento confermato ha il pulsante **Google Calendar**, che lo aggiunge al calendario Google con un tocco.
+- Il calendario si aggiorna da solo, in tempo reale, su tutti i dispositivi aperti. Il cliente può aggiungere il proprio appuntamento confermato al suo Google Calendar con un pulsante.
 - Gli orari sono quelli del browser di chi usa il sito.
 
 ## Notifiche (facoltativo)
 Esegui `notifiche.sql` dopo `schema.sql` e installa l'app gratuita **ntfy** (Android/iPhone): iscriviti al canale indicato nel file.
 Ricevi un avviso per ogni nuova richiesta, per le cancellazioni dei clienti e un promemoria 1 ora prima.
 **Non caricare `notifiche.sql` su GitHub**: contiene il canale segreto.
+
+## Google Calendar automatico (facoltativo)
+1. Esegui `sync_google.sql` in Supabase (dopo `schema.sql`).
+2. Ognuno dei due titolari, dal proprio account Google: https://script.google.com → Nuovo progetto → incolla il proprio file
+   (`google_calendar_1.gs` o `google_calendar_2.gs`, l'email è scritta in cima) → imposta `KEY` con la chiave publishable →
+   scegli la funzione **attiva** → Esegui → autorizza (se Google avvisa "app non verificata": Avanzate → Vai a… → Consenti).
+3. Da quel momento gli eventi compaiono nel calendario principale e si aggiornano ogni 5 minuti (impegni propri + appuntamenti confermati).
+**Non caricare su GitHub** i file `.gs` e `sync_google.sql` (contengono i codici segreti).

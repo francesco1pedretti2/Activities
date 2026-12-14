@@ -3,25 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#2563eb">
+  <meta name="theme-color" content="#0f766e">
   <title>Prenotazioni</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="top">
-    <div><h1 id="nome"></h1><p>Guarda gli impegni e richiedi il tuo appuntamento.</p></div>
-    <div class="who"><span id="chi"></span><button id="btnAuth">Accedi</button></div>
-  </header>
+  <header class="top"><div class="in">
+    <div class="brand"><h1 id="nome"></h1><span class="live" id="live" title="Il calendario si aggiorna in tempo reale"><i></i><em>In tempo reale</em></span></div>
+    <div class="who"><span id="chi"></span><button id="btnAuth" class="ghost">Accedi</button></div>
+  </div></header>
   <main>
+    <p class="lead wide">Guarda quando siamo occupati e richiedi il tuo appuntamento: scegli tu l’orario che preferisci, ti confermiamo noi.</p>
     <section class="card">
-      <div class="bar"><button id="prev" aria-label="Mese precedente">‹</button><h2 id="mese"></h2><button id="next" aria-label="Mese successivo">›</button></div>
+      <div class="bar"><button id="prev" class="ico" aria-label="Mese precedente">‹</button><h2 id="mese"></h2><button id="next" class="ico" aria-label="Mese successivo">›</button></div>
       <div class="grid" id="cal"></div>
     </section>
-    <section class="card"><h2 id="gtit"></h2><div id="agenda"></div></section>
-    <section class="card wide" id="pendCard" hidden><h2>Richieste da gestire</h2><div id="pend"></div></section>
+    <section class="card"><h2 id="gtit"></h2><div id="agenda"><p class="empty">Caricamento…</p></div></section>
+    <section class="card wide" id="pendCard" hidden><h2>Richieste da gestire <span class="count" id="pcount"></span></h2><div id="pend"></div></section>
   </main>
+  <footer id="foot"></footer>
   <div class="toast" id="msg" hidden></div>
-  <button id="fab" aria-label="Aggiungi un appuntamento">+</button>
+  <button id="fab" aria-label="Aggiungi un appuntamento"><span aria-hidden="true">+</span><b>Prenota</b></button>
 
   <dialog id="dLogin">
     <form id="fLogin" method="dialog">

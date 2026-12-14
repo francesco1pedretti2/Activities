@@ -4,9 +4,10 @@ const pad = n => String(n).padStart(2, '0');
 const dk = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 const STATO = { richiesto: 'In attesa', confermato: 'Confermato', rifiutato: 'Rifiutato' };
 
-let me = null, isOwner = false, wantAdd = false;
+let me = null, isOwner = false, wantAdd = false, loaded = false;
 let events = new Map(), view = new Date(), sel = dk(new Date());
 view.setDate(1);
 const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -26,7 +27,7 @@ async function load() {
     const own = await sb.from('events').select('*').gte('fine', from).limit(2000);
     if (!own.error) own.data.forEach(r => m.set(r.id, { ...r, full: true }));
   }
-  events = m; render();
+  events = m; loaded = true; render();
 }
 
 const confirmed = e => !e.full || e.stato === 'confermato';
@@ -36,6 +37,7 @@ function btn(label, fn, cls) { const b = el('button', 'sm ' + (cls || ''), label
 function rowEl(e, withDate) {
   const s = new Date(e.inizio), f = new Date(e.fine);
   const r = el('div', 'ev ' + (e.tipo === 'impegno' ? 'imp' : 'app'));
+  if (!e.full) r.classList.add('busy');
   const when = withDate ? s.toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' : '';
   r.append(el('div', 'time', `${when}${hm(s)}–${hm(f)}`));
   const b = el('div', 'body');
@@ -51,10 +53,10 @@ function rowEl(e, withDate) {
     a.append(btn('Conferma', () => setStato(e, 'confermato'), 'ok'), btn('Rifiuta', () => setStato(e, 'rifiutato')));
   }
   if (e.full && (isOwner || e.tipo === 'appuntamento')) a.append(btn(isOwner ? 'Elimina' : 'Annulla', () => remove(e)));
-  if (e.full && (e.tipo === 'impegno' || e.stato === 'confermato')) {   // aggiungi a Google Calendar
+  if (e.full && !isOwner && e.tipo === 'appuntamento' && e.stato === 'confermato') {   // aggiungi a Google Calendar
     const fmt = d => d.toISOString().replace(/[-:]|\.\d{3}/g, '');
     const titolo = e.tipo === 'impegno' ? e.descrizione : (isOwner ? `${e.nome}: ${e.descrizione}` : `Appuntamento: ${e.descrizione}`);
-    const g = el('a', 'btn', 'Google Calendar');
+    const g = el('a', 'btn', 'Aggiungi al mio Google Calendar');
     g.href = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(titolo) +
       '&dates=' + fmt(s) + '/' + fmt(f) + (isOwner && e.email ? '&details=' + encodeURIComponent(e.email) : '');
     g.target = '_blank'; g.rel = 'noopener'; a.append(g);
@@ -64,8 +66,8 @@ function rowEl(e, withDate) {
 }
 
 function render() {
-  $('#nome').textContent = CONFIG.nome; document.title = `${CONFIG.nome} – Prenotazioni`;
-  $('#mese').textContent = view.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
+  $('#nome').textContent = CONFIG.nome; $('#foot').textContent = `© ${new Date().getFullYear()} ${CONFIG.nome}`; document.title = `${CONFIG.nome} – Prenotazioni`;
+  $('#mese').textContent = cap(view.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }));
   const byDay = new Map();
   events.forEach(e => { const k = dk(new Date(e.inizio)); (byDay.get(k) || byDay.set(k, []).get(k)).push(e); });
   const g = $('#cal'); g.replaceChildren();
@@ -79,13 +81,17 @@ function render() {
     b.onclick = () => { sel = k; render(); };
     g.append(b);
   }
-  $('#gtit').textContent = new Date(sel + 'T12:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('#gtit').textContent = cap(new Date(sel + 'T12:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }));
   const ag = $('#agenda'); ag.replaceChildren();
   const day = (byDay.get(sel) || []).filter(e => e.full || confirmed(e)).sort((a, b) => a.inizio.localeCompare(b.inizio));
-  if (!day.length) ag.append(el('p', 'empty', 'Nessun impegno in questo giorno. Premi + per richiedere un appuntamento.'));
+  if (!loaded) ag.append(el('p', 'empty', 'Caricamento…'));
+  else if (!day.length) {
+    const w = el('div', 'free'); w.append(el('strong', null, 'Giornata libera'), el('p', null, 'Nessun impegno: scegli tu l’orario che preferisci.'), btn(isOwner ? 'Aggiungi impegno' : 'Richiedi appuntamento', openNew, 'primary'));
+    ag.append(w);
+  }
   day.forEach(e => ag.append(rowEl(e)));
   const pend = [...events.values()].filter(e => isOwner && e.full && e.tipo === 'appuntamento' && e.stato === 'richiesto').sort((a, b) => a.inizio.localeCompare(b.inizio));
-  $('#pendCard').hidden = !isOwner;
+  $('#pendCard').hidden = !isOwner; $('#pcount').textContent = pend.length || '';
   const p = $('#pend'); p.replaceChildren();
   if (!pend.length) p.append(el('p', 'empty', 'Nessuna richiesta in attesa.'));
   pend.forEach(e => p.append(rowEl(e, true)));
@@ -168,6 +174,7 @@ sb.auth.onAuthStateChange((_ev, session) => {
   isOwner = !!me && CONFIG.titolari.map(x => x.toLowerCase()).includes((me.email || '').toLowerCase());
   $('#btnAuth').textContent = me ? 'Esci' : 'Accedi';
   $('#chi').textContent = me ? me.email : '';
+  $('#fab').lastElementChild.textContent = isOwner ? 'Nuovo impegno' : 'Prenota';
   if (me && $('#dLogin').open) $('#dLogin').close();
   setTimeout(() => { load(); if (me && wantAdd) { wantAdd = false; openNew(); } }, 0);
 });
@@ -175,4 +182,9 @@ sb.auth.onAuthStateChange((_ev, session) => {
 $('#prev').onclick = () => { view = new Date(view.getFullYear(), view.getMonth() - 1, 1); render(); };
 $('#next').onclick = () => { view = new Date(view.getFullYear(), view.getMonth() + 1, 1); render(); };
 render(); load();
-setInterval(load, 30000);
+// Tempo reale: il database avvisa tutti i browser aperti ad ogni modifica
+let rt; const soon = () => { clearTimeout(rt); rt = setTimeout(load, 300); };
+sb.channel('calendario').on('broadcast', { event: 'cambio' }, soon)
+  .subscribe(st => $('#live').classList.toggle('on', st === 'SUBSCRIBED'));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+setInterval(load, 60000);   // rete di sicurezza
