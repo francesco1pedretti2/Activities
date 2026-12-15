@@ -7,7 +7,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 const STATO = { richiesto: 'In attesa', confermato: 'Confermato', rifiutato: 'Rifiutato' };
 
-let me = null, isOwner = false, wantAdd = false, loaded = false;
+let me = null, isOwner = false, wantAdd = false, loaded = false, editing = null;
 let events = new Map(), view = new Date(), sel = dk(new Date());
 view.setDate(1);
 const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -41,7 +41,10 @@ function rowEl(e, withDate) {
   const when = withDate ? s.toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' : '';
   r.append(el('div', 'time', `${when}${hm(s)}–${hm(f)}`));
   const b = el('div', 'body');
-  if (e.tipo === 'impegno') b.append(el('strong', null, e.full ? e.descrizione : 'Occupato'));
+  if (e.tipo === 'impegno') {
+    b.append(el('strong', null, e.full ? e.descrizione : 'Occupato'));
+    if (e.full && e.origine === 'google') b.append(el('div', 'sub', 'Da Google Calendar: modificalo lì'));
+  }
   else if (e.full) {
     b.append(el('strong', null, isOwner ? `${e.nome} · ${e.email}` : 'Il tuo appuntamento'));
     b.append(el('div', 'sub', e.descrizione));
@@ -52,7 +55,10 @@ function rowEl(e, withDate) {
   if (isOwner && e.tipo === 'appuntamento' && e.stato === 'richiesto') {
     a.append(btn('Conferma', () => setStato(e, 'confermato'), 'ok'), btn('Rifiuta', () => setStato(e, 'rifiutato')));
   }
-  if (e.full && (isOwner || e.tipo === 'appuntamento')) a.append(btn(isOwner ? 'Elimina' : 'Annulla', () => remove(e)));
+  if (e.full && e.origine !== 'google') {
+    if (isOwner || (e.tipo === 'appuntamento' && e.stato === 'richiesto')) a.append(btn('Modifica', () => openNew(e)));
+    if (isOwner || e.tipo === 'appuntamento') a.append(btn(isOwner ? 'Elimina' : 'Annulla', () => remove(e)));
+  }
   if (e.full && !isOwner && e.tipo === 'appuntamento' && e.stato === 'confermato') {   // aggiungi a Google Calendar
     const fmt = d => d.toISOString().replace(/[-:]|\.\d{3}/g, '');
     const titolo = e.tipo === 'impegno' ? e.descrizione : (isOwner ? `${e.nome}: ${e.descrizione}` : `Appuntamento: ${e.descrizione}`);
@@ -86,7 +92,7 @@ function render() {
   const day = (byDay.get(sel) || []).filter(e => e.full || confirmed(e)).sort((a, b) => a.inizio.localeCompare(b.inizio));
   if (!loaded) ag.append(el('p', 'empty', 'Caricamento…'));
   else if (!day.length) {
-    const w = el('div', 'free'); w.append(el('strong', null, 'Giornata libera'), el('p', null, 'Nessun impegno: scegli tu l’orario che preferisci.'), btn(isOwner ? 'Aggiungi impegno' : 'Richiedi appuntamento', openNew, 'primary'));
+    const w = el('div', 'free'); w.append(el('strong', null, 'Giornata libera'), el('p', null, 'Nessun impegno: scegli tu l’orario che preferisci.'), btn(isOwner ? 'Aggiungi impegno' : 'Richiedi appuntamento', () => openNew(), 'primary'));
     ag.append(w);
   }
   day.forEach(e => ag.append(rowEl(e)));
@@ -110,19 +116,30 @@ async function remove(e) {
 }
 
 // ---- Nuovo appuntamento / impegno ----
-function openNew() {
+function openNew(arg) {
+  const ed = arg && arg.inizio ? arg : null;
   if (!me) { wantAdd = true; openLogin('Per aggiungere un appuntamento devi accedere.'); return; }
-  const d = new Date(sel + 'T12:00') < today ? today : new Date(sel + 'T12:00');
-  $('#fd').value = dk(d); $('#fd').min = dk(today);
-  let h = new Date(); h = dk(d) === dk(h) ? Math.min(h.getHours() + 1, 22) : 9;
-  $('#fi').value = `${pad(h)}:00`; $('#ff').value = `${pad(h + 1)}:00`;
-  $('#fn').value = ''; $('#fdesc').value = '';
-  $('#ntit').textContent = isOwner ? 'Nuovo impegno' : 'Nuovo appuntamento';
-  $('#nhint').textContent = isOwner ? 'Gli altri vedranno solo che sei occupato, non il motivo.' : `Richiesta a nome di ${me.email}. Scegli l’orario che preferisci: ti confermeremo.`;
-  $('#nwrap').hidden = isOwner; $('#nok').textContent = isOwner ? 'Aggiungi' : 'Invia richiesta';
+  editing = ed;
+  if (ed) {
+    const s = new Date(ed.inizio), f = new Date(ed.fine);
+    $('#fd').value = dk(s); $('#fi').value = hm(s); $('#ff').value = hm(f);
+    $('#fn').value = ed.nome || ''; $('#fdesc').value = ed.descrizione || '';
+  } else {
+    const d = new Date(sel + 'T12:00') < today ? today : new Date(sel + 'T12:00');
+    $('#fd').value = dk(d);
+    let h = new Date(); h = dk(d) === dk(h) ? Math.min(h.getHours() + 1, 22) : 9;
+    $('#fi').value = `${pad(h)}:00`; $('#ff').value = `${pad(h + 1)}:00`;
+    $('#fn').value = ''; $('#fdesc').value = '';
+  }
+  $('#fd').min = dk(today);
+  const imp = ed ? ed.tipo === 'impegno' : isOwner;
+  $('#ntit').textContent = ed ? (imp ? 'Modifica impegno' : 'Modifica appuntamento') : (isOwner ? 'Nuovo impegno' : 'Nuovo appuntamento');
+  $('#nhint').textContent = ed ? (isOwner ? '' : 'Puoi modificare la richiesta finché non viene confermata.')
+    : (isOwner ? 'Gli altri vedranno solo che sei occupato, non il motivo.' : `Richiesta a nome di ${me.email}. Scegli l’orario che preferisci: ti confermeremo.`);
+  $('#nwrap').hidden = imp; $('#nok').textContent = ed ? 'Salva' : (isOwner ? 'Aggiungi' : 'Invia richiesta');
   $('#dNew').showModal();
 }
-$('#fab').onclick = openNew;
+$('#fab').onclick = () => openNew();
 $('#nx').onclick = () => $('#dNew').close();
 $('#fi').onchange = () => { const [h, m] = $('#fi').value.split(':').map(Number); if (!isNaN(h)) $('#ff').value = `${pad(Math.min(h + 1, 23))}:${pad(m)}`; };
 $('#fNew').onsubmit = async ev => {
@@ -133,19 +150,21 @@ $('#fNew').onsubmit = async ev => {
   if (isNaN(s) || isNaN(f)) return fail('Compila giorno e orari.');
   if (f <= s) return fail('L’orario di fine deve essere dopo quello di inizio.');
   if (s <= new Date()) return fail('Scegli un orario nel futuro.');
-  if (!descrizione || (!isOwner && !nome)) return fail(isOwner ? 'Inserisci una descrizione.' : 'Inserisci nome e cognome e la descrizione.');
+  const needNome = !$('#nwrap').hidden;
+  if (!descrizione || (needNome && !nome)) return fail(needNome ? 'Inserisci nome e cognome e la descrizione.' : 'Inserisci una descrizione.');
   if (!isOwner) {
-    const c = [...events.values()].find(e => confirmed(e) && new Date(e.inizio) < f && new Date(e.fine) > s);
+    const c = [...events.values()].find(e => confirmed(e) && (!editing || e.id !== editing.id) && new Date(e.inizio) < f && new Date(e.fine) > s);
     if (c) return fail(`Orario occupato dalle ${hm(new Date(c.inizio))} alle ${hm(new Date(c.fine))}: scegline un altro.`);
   }
   $('#nok').disabled = true;
-  const row = { inizio: s.toISOString(), fine: f.toISOString(), descrizione,
-    ...(isOwner ? { tipo: 'impegno', stato: 'confermato', nome: 'Titolare' } : { tipo: 'appuntamento', stato: 'richiesto', nome }) };
-  const { error } = await sb.from('events').insert(row);
+  const base = { inizio: s.toISOString(), fine: f.toISOString(), descrizione, ...(needNome ? { nome } : {}) };
+  const { error } = editing
+    ? await sb.from('events').update(base).eq('id', editing.id)
+    : await sb.from('events').insert({ ...base, ...(isOwner ? { tipo: 'impegno', stato: 'confermato', nome: 'Titolare' } : { tipo: 'appuntamento', stato: 'richiesto' }) });
   $('#nok').disabled = false;
   if (error) return fail(error.code === '23P01' ? 'Quell’orario è già occupato: scegline un altro.' : 'Non è stato possibile salvare. Riprova tra poco.');
   $('#dNew').close(); sel = day; view = new Date(s.getFullYear(), s.getMonth(), 1);
-  say(isOwner ? 'Impegno aggiunto.' : 'Richiesta inviata! Qui vedi lo stato: è in attesa di conferma.');
+  say(editing ? 'Modifiche salvate.' : isOwner ? 'Impegno aggiunto.' : 'Richiesta inviata! Qui vedi lo stato: è in attesa di conferma.');
   load();
 };
 
